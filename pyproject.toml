@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sshexpect"
+version = "1.1.0"
+description = "pexpect for asyncssh and paramiko"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Dmytro Pavliuk", email = "dmitry.pavluk@gmail.com" }]
+keywords = ["ssh", "pexpect", "expect", "asyncssh", "paramiko"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: System :: Systems Administration",
+]
+# Older pexpect can't run expect() asynchronously on Python 3.11+
+dependencies = ["pexpect>=4.9"]
+
+[project.optional-dependencies]
+asyncssh = ["asyncssh"]
+paramiko = ["paramiko"]
+
+[project.urls]
+Homepage = "https://github.com/amadxx/sshexpect"
+Documentation = "https://github.com/amadxx/sshexpect/wiki"
+Changelog = "https://github.com/amadxx/sshexpect/blob/main/CHANGELOG.md"
+Issues = "https://github.com/amadxx/sshexpect/issues"
+
+[dependency-groups]
+dev = ["asyncssh", "paramiko", "pytest", "pytest-asyncio", "ruff"]
+
+[tool.setuptools]
+packages = ["sshexpect"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I"]

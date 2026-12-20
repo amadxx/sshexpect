@@ -2,9 +2,10 @@
 
 
 
+[![CI](https://github.com/amadxx/sshexpect/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/amadxx/sshexpect/actions/workflows/ci.yml)
 [![PyPi Version](https://img.shields.io/pypi/v/sshexpect.svg)](https://pypi.org/project/sshexpect/)
 [![PyPI - Downloads](https://img.shields.io/pypi/dm/sshexpect.svg)](https://pypi.org/project/sshexpect/)
-[![MIT License](https://img.shields.io/apm/l/atomic-design-ui.svg?)](https://github.com/amadxx/sshexpect/blob/main/LICENSE)
+[![MIT License](https://img.shields.io/pypi/l/sshexpect.svg)](https://github.com/amadxx/sshexpect/blob/main/LICENSE)
 
 ## Overview
 
@@ -29,6 +30,8 @@ child.sendline(...)
 child.terminate()
 ```
 
+`expect`, `expect_exact` and `expect_list` are coroutines here and must be awaited.
+
 ## paramiko example
 
 ```python
@@ -47,14 +50,43 @@ child.sendline(...)
 child.terminate()
 ```
 
-## Installation 
+## End of output
+
+With both libraries, `expect(pexpect.EOF)` matches when the remote command ends.
+
+## Bytes mode
+
+Text is encoded as UTF-8 by default. Pass `encoding=None` to `spawn` to send and match `bytes`.
+
+## Installation
+
+Python 3.11 or newer is required.
+
 ```bash
-# from pypi
-pip install sshexpect
+# from pypi, together with the SSH library you use
+pip install "sshexpect[asyncssh]"
+pip install "sshexpect[paramiko]"
 
 # from sources
 pip install git+https://github.com/amadxx/sshexpect.git
 ```
+
+## Development
+
+```bash
+pip install -e . --group dev
+ruff check
+pytest
+```
+
+The tests start their own SSH server, so no setup is needed.
+
+### Releasing
+
+1. Set the new `version` in `pyproject.toml` and describe the changes in `CHANGELOG.md`.
+2. When this is on `main`, push a matching tag: `git tag v1.2.3 && git push origin v1.2.3`.
+
+GitHub Actions then runs the tests and publishes the package to PyPI.
 
 ## License
 

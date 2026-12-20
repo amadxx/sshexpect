@@ -26,8 +26,9 @@ LICENSE:
 """
 
 import os
-import typing
 import threading
+import typing
+
 import pexpect.fdpexpect
 
 HAVE_ASYNCSSH = False
@@ -46,6 +47,7 @@ try:
 except ImportError:
     pass
 
+
 class SSHClientProcessExpect(pexpect.fdpexpect.fdspawn):
     "Fdspawn-based class for asyncssh process"
     def __init__(self, fd: int, proc: "asyncssh.process.SSHClientProcess", *args, **kwargs) -> None:
@@ -62,7 +64,10 @@ class SSHClientProcessExpect(pexpect.fdpexpect.fdspawn):
     def send(self, s: "typing.Union[str, bytes]"):
         "Write to stdin, return number of bytes written"
 
-        if isinstance(s, (bytes, bytearray)):
+        if self.encoding is None:
+            s = self._coerce_send_string(s)
+            datalen = len(s)
+        elif isinstance(s, (bytes, bytearray)):
             datalen = len(s)
             s = s.decode(self.encoding, self.codec_errors)
         else:
@@ -77,6 +82,17 @@ class SSHClientProcessExpect(pexpect.fdpexpect.fdspawn):
         kw["async_"] = True
         return super().expect(*args, **kw)
 
+    # pexpect's expect() passes async_ to expect_list() by position,
+    # so these two need the same parameter order as in pexpect
+
+    def expect_list(self, pattern_list, timeout=-1, searchwindowsize=-1, async_=True, **kw):
+        "Run fdexpect.expect_list asynchronously"
+        return super().expect_list(pattern_list, timeout, searchwindowsize, True, **kw)
+
+    def expect_exact(self, pattern_list, timeout=-1, searchwindowsize=-1, async_=True, **kw):
+        "Run fdexpect.expect_exact asynchronously"
+        return super().expect_exact(pattern_list, timeout, searchwindowsize, True, **kw)
+
 
 async def spawn_asyncssh(connection: "asyncssh.SSHClientConnection"
                         , *args, **kw) \
@@ -90,7 +106,10 @@ async def spawn_asyncssh(connection: "asyncssh.SSHClientConnection"
     """
 
     # Prepare pipe to redirect process stdout to fdexpect
-    child_fd, kw["stdout"] = os.pipe()
+    child_fd, stdout_fd = os.pipe()
+
+    # asyncssh closes this file when the process output ends
+    stdout = kw["stdout"] = os.fdopen(stdout_fd, "wb", buffering=0)
 
     # Set default terminal to request PTY
     kw["term_type"] = kw.get("term_type", "vt100")
@@ -100,7 +119,12 @@ async def spawn_asyncssh(connection: "asyncssh.SSHClientConnection"
     kw["errors"] = kw.get("errors", "strict")
 
     # Spawn remote process
-    proc = await connection.create_process(*args, **kw)
+    try:
+        proc = await connection.create_process(*args, **kw)
+    except BaseException:
+        stdout.close()
+        os.close(child_fd)
+        raise
 
     # Create fdspawn child
     return SSHClientProcessExpect(child_fd
@@ -122,7 +146,13 @@ class ParamikoChannelExpect(pexpect.fdpexpect.fdspawn):
 
     def send(self, s):
         "Write to stdin, return number of bytes written"
-        return self.ssh_proc.send(s)
+        if isinstance(s, str):
+            s = s.encode(self.encoding or "utf-8", self.codec_errors)
+
+        # Channel.send() may send only a part of the data
+        self.ssh_proc.sendall(s)
+
+        return len(s)
 
 
 def spawn_paramiko(connection: "paramiko.SSHClient"
@@ -150,9 +180,6 @@ def spawn_paramiko(connection: "paramiko.SSHClient"
             `paramiko.SSHException` -- if the request is rejected or the session ends
             prematurely
     """
-    # Prepare pipe to redirect process stdout to fdexpect
-    child_fd, stdout = os.pipe()
-
     kwkeys = {
         "session": ("window_size", "max_packet_size", "timeout"),
         "pty": ("term", "width", "height", "width_pixels", "height_pixels"),
@@ -171,27 +198,36 @@ def spawn_paramiko(connection: "paramiko.SSHClient"
     # Open session
     session: "paramiko.Channel" = connection.get_transport().open_session(**kwmap["session"])
 
-    # Request PTY
-    session.get_pty(**kwmap["pty"])
+    try:
+        # Request PTY
+        session.get_pty(**kwmap["pty"])
 
-    # Spawn remote process
-    session.exec_command(command)
+        # Spawn remote process
+        session.exec_command(command)
+    except BaseException:
+        session.close()
+        raise
+
+    # Prepare pipe to redirect process stdout to fdexpect
+    child_fd, stdout = os.pipe()
+
+    buff_size = kwmap["spawn"].get("buff_size", 2048)
 
     def redirect():
         "Thread for redirecting stdout from session to pipe"
-        buff_size = kwmap["spawn"].get("buff_size", 2048)
+        try:
+            # recv() blocks until there is data, and returns nothing on EOF
+            while data := session.recv(buff_size):
+                os.write(stdout, data)
+        except OSError:
+            # The reading end of the pipe is closed, nobody needs the output
+            pass
+        finally:
+            # Closing the pipe is what makes expect() see EOF
+            os.close(stdout)
 
-        while True:
-            if session.recv_ready():
-                os.write(stdout, session.recv(buff_size))
-            if session.exit_status_ready():
-                break
-
-    # Redirect stdout
-    thread = threading.Thread(target=redirect)
-
-    # Thread will finish after terminate() call
-    thread.start()
+    # Redirect stdout. Thread will finish when the output ends or after terminate() call
+    threading.Thread(target=redirect, daemon=True).start()
 
     return ParamikoChannelExpect(child_fd
                                 , session
