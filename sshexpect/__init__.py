@@ -1,5 +1,5 @@
 """
-pexpect.spawn functionality for asyncssh
+pexpect.spawn functionality for asyncssh and paramiko
 
 LICENSE:
     The MIT License (MIT)
@@ -24,4 +24,6 @@ LICENSE:
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 """
-from .sshexpect import spawn, SSHClientProcessExpect, ParamikoChannelExpect
+from .sshexpect import ParamikoChannelExpect, SSHClientProcessExpect, spawn
+
+__all__ = ["ParamikoChannelExpect", "SSHClientProcessExpect", "spawn"]
